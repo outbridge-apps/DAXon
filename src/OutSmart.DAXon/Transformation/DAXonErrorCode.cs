@@ -18,7 +18,7 @@ namespace OutSmart.DAXon.Transformation
         /// </summary>
         public const string SXED0001 = "SXED0001";
         /// <summary>
-        /// SXLM0002: a tree is nested deeper than the implementation's depth limit
+        /// SXLM0002: a tree is nested deeper, or has more distinct prefixes in its names, than the implementation can hold
         /// </summary>
         public const string SXLM0002 = "SXLM0002";
         /// <summary>

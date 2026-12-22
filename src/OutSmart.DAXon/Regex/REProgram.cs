@@ -42,6 +42,9 @@ namespace OutSmart.DAXon.Regex
         public REFlags flags;
         public UnicodeString prefix; // Prefix string optimization
         public IIntPredicateProxy initialCharClass;
+
+        // Every match starts with a character of this class; null when that is not known or another search applies.
+        internal IIntPredicateProxy leadClass;
         public IList<RegexPrecondition> preconditions = new List<RegexPrecondition>();
         public int minimumLength;
         protected int fixedLength = -1;
@@ -266,10 +269,72 @@ namespace OutSmart.DAXon.Regex
 
             minimumLength = operation.MinimumMatchLength;
             fixedLength = operation.MatchLength;
+
+            if (prefix == null && initialCharClass == null && (optimizationFlags & OPT_HASBOL) == 0 && minimumLength > 0)
+            {
+                leadClass = LeadClass(this.operation, flags.IsCaseIndependent(), out _);
+            }
+        }
+
+        // The characters a match of the operation can start with, the empty class for an operation that consumes
+        // nothing; null when not known. Unlike GetInitialCharacterClass it looks into a group and stops a sequence at
+        // the first operation that must consume a character (consumes, passed up so that no level measures its parts anew).
+        private static CharClass.ICharacterClass LeadClass(Operation op, bool caseBlind, out bool consumes)
+        {
+            Internal.StackGuard.Probe();
+            Core.Controller.CheckActiveTimeout();
+            consumes = false;
+            CharClass.ICharacterClass lead = null;
+            if (op is OpCapture capture)
+            {
+                lead = LeadClass(capture.childOp, caseBlind, out consumes);
+            }
+            else if (op is OpRepeat repeat)
+            {
+                lead = LeadClass(repeat.op, caseBlind, out consumes);
+                consumes &= repeat.min > 0;
+            }
+            else if (op is OpAtom)
+            {
+                lead = op.GetInitialCharacterClass(caseBlind);
+                consumes = op.MinimumMatchLength > 0;
+            }
+            else if (op is OpCharClass set)
+            {
+                lead = set.Predicate as CharClass.ICharacterClass;
+                consumes = true;
+            }
+            else if (op is OpBOL || op is OpEOL || op is OpNothing || op is OpEndProgram)
+            {
+                lead = CharClass.EmptyCharacterClass.GetInstance();
+            }
+            else if (op is OpChoice || op is OpSequence)
+            {
+                bool inOrder = op is OpSequence;
+                IList<Operation> parts = inOrder ? ((OpSequence)op).Operations : ((OpChoice)op).Branches;
+                List<CharClass.ICharacterClass> leads = new List<CharClass.ICharacterClass>(parts.Count);
+                bool known = true;
+                consumes = !inOrder;
+                for (int i = 0; i < parts.Count && known && !(inOrder && consumes); i++)
+                {
+                    CharClass.ICharacterClass part = LeadClass(parts[i], caseBlind, out bool partConsumes);
+                    known = part != null;
+                    leads.Add(part);
+                    consumes = inOrder ? partConsumes : consumes && partConsumes;
+                }
+
+                if (known)
+                {
+                    lead = RECompiler.MakeUnion(leads);
+                }
+            }
+
+            return lead;
         }
 
         private void AddPrecondition(Operation op, int fixedPosition, int minPosition)
         {
+            Core.Controller.CheckActiveTimeout();
             if (op is OpAtom || op is OpCharClass)
             {
                 preconditions.Add(new RegexPrecondition(op, fixedPosition, minPosition));

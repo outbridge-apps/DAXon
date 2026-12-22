@@ -84,8 +84,106 @@ internal static class Program
 
         Check(!Run2(flwor).Any(), "a query compiled without tracing raised ClauseInfo events");
 
+        TraceClauses();
+
         Console.WriteLine(failures == 0 ? "TRACE-OK" : "TRACE-FAILED " + failures);
         return failures == 0 ? 0 : 1;
+    }
+
+    // The "trace" clause of a FLWOR, a Saxon extension: the answers and the log are those of Saxon-HE 12.9 (Java).
+    // Pulled or pushed, it failed with a NullReferenceException.
+    private static void TraceClauses()
+    {
+        const string One = ": xs:integer: ";
+        TraceClause("for $x in 1 to 3 trace $x return $x * 2", "2 4 6", "1/1" + One + "1", "2/1" + One + "2", "3/1" + One + "3");
+        TraceClause("for $x in 1 to 5 where $x mod 2 = 1 trace $x order by -$x return $x", "5 3 1", "1/1" + One + "1", "2/1" + One + "3", "3/1" + One + "5");
+        TraceClause("let $a := (1,2,3) trace $a return sum($a)", "6", "1/1" + One + "1", "1/2" + One + "2", "1/3" + One + "3");
+        TraceClause("for $x at $p in ('a','b') trace map{'p': $p} return $x", "a b", "1/1: map{\"p\":1}", "2/1: map{\"p\":2}");
+        TraceClause("for $x in 1 to 2 trace $x[. gt 1] return $x", "1 2", "2/1" + One + "2");
+        TraceClause("for $x in 1 to 2 trace $x let $y := $x + 1 trace $y return $y", "2 3", "1/1" + One + "1", "1/1" + One + "2", "2/1" + One + "2", "2/1" + One + "3");
+        TraceClause("for $x in 1 to 2 trace error() return $x", "ERR FOER0000");
+        TraceClause("for $x in 1 to 3 let $trace := $x return $trace", "1 2 3");
+        TraceClause("declare function local:f($n) { for $x in $n trace local:f($x + 1) return $x }; local:f(1)", "ERR SXLM0001");
+        TraceClause("for $x in 1 to 3 let $s := 1 to 2000000000 trace $s[. lt 0] return $x", "ERR SXTO0001");
+        TraceClause("for $x in 1 to 2000000000 trace $x[. lt 0] return ()", "ERR SXTO0001");
+    }
+
+    private static void TraceClause(string query, string expected, params string[] log)
+    {
+        foreach (bool pull in new[] { true, false })
+        {
+            foreach (bool listening in new[] { true, false })
+            {
+                string where = (pull ? "pull: " : "push: ") + (listening ? "" : "no destination: ") + query;
+                var lines = new LineLogger();
+                string got = null;
+                var thread = new System.Threading.Thread(() => got = Answer(query, pull, listening ? lines : null), 1 << 20) { IsBackground = true };
+                thread.Start();
+                if (!thread.Join(20000))
+                {
+                    Check(false, where + ": still running after 20 s");
+                    continue;
+                }
+
+                string arrow = pull ? "FLWOR<- " : "FLWOR-> ";
+                Check(got == expected, where + ": " + got + " (expected " + expected + ")");
+                Check(lines.Lines.SequenceEqual(listening ? log.Select(l => arrow + l) : new string[0]), where + ": log " + string.Join(" | ", lines.Lines.Take(9)));
+            }
+        }
+    }
+
+    private static string Answer(string query, bool pull, Logger log)
+    {
+        try
+        {
+            var processor = new Processor(new ProcessorOptions { TransformTimeout = TimeSpan.FromSeconds(1) });
+            XQueryCompiler compiler = processor.NewXQueryCompiler();
+            XQueryEvaluator eval = compiler.Compile(query).Load();
+            eval.SetErrorReporter(new Silence());
+            if (log != null)
+            {
+                eval.SetTraceFunctionDestination(log);
+            }
+
+            if (pull)
+            {
+                var parts = new List<string>();
+                foreach (XdmItem item in eval.Evaluate())
+                {
+                    parts.Add(item.GetStringValue());
+                }
+
+                return string.Join(" ", parts);
+            }
+
+            var writer = new System.IO.StringWriter();
+            Serializer serializer = processor.NewSerializer(writer);
+            serializer.SetOutputProperty(Serializer.Property.METHOD, "text");
+            eval.Run(serializer);
+            return writer.ToString().Trim();
+        }
+        catch (DAXonApiException e)
+        {
+            return "ERR " + e.GetErrorCode()?.LocalName;
+        }
+        catch (Exception e)
+        {
+            return "RAW " + e.GetType().Name;
+        }
+    }
+
+    private sealed class Silence : IErrorReporter
+    {
+        public void Report(IXmlProcessingError error)
+        {
+        }
+    }
+
+    private sealed class LineLogger : Logger
+    {
+        public readonly List<string> Lines = new List<string>();
+
+        public override void Println(string message, int severity) => Lines.Add(message);
     }
 
     private static string Run(string query, bool tracing, ITraceListener listener, bool pull = false)

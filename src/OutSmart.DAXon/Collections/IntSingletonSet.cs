@@ -74,6 +74,18 @@ namespace OutSmart.DAXon.Collections
 
         public override IntSet Union(IntSet other)
         {
+            // Adding to a copy fails for both: a complement over ranges cannot give an excluded value back, and the
+            // copy of an empty set takes nothing.
+            if (other is IntComplementSet)
+            {
+                return other.Union(this);
+            }
+
+            if (other.IsEmpty())
+            {
+                return this;
+            }
+
             IntSet n = other.MutableCopy();
             n.Add(value);
             return n;

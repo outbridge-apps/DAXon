@@ -243,7 +243,36 @@ namespace OutSmart.DAXon.Api
         }
 
         public virtual XdmNode Build(System.IO.TextReader input)
-            => Build(input, BaseUri != null ? BaseUri.AbsoluteUri : "urn:input");
+            => Build(input, DefaultBase);
+
+        // As SaxonCS: a copy of a tree the host holds, the node and all below it; the document node comes back, whatever
+        // the node was. The host may go on changing its own tree. The base URI is the tree's own, else BaseUri.
+        public virtual XdmNode Build(System.Xml.XmlNode node)
+        {
+            ArgumentCheck.NotNull(node, nameof(node));
+            return BuildFromTree(TreeXmlReader.Of(node, DefaultBase));
+        }
+
+        // As SaxonCS: the document node for an XDocument; for an XElement the copy of that element, a document node above it.
+        public virtual XdmNode Build(System.Xml.Linq.XContainer container)
+        {
+            ArgumentCheck.NotNull(container, nameof(container));
+            XdmNode document = BuildFromTree(TreeXmlReader.Of(container, DefaultBase));
+            return container is System.Xml.Linq.XElement ? new XdmNode(OutSmart.DAXon.Trees.Utilities.Navigator.GetOutermostElement(document.UnderlyingNode.GetTreeInfo())) : document;
+        }
+
+        private string DefaultBase => BaseUri != null ? BaseUri.AbsoluteUri : "urn:input";
+
+        private XdmNode BuildFromTree(TreeXmlReader tree)
+        {
+            // A DTD validates text as it is parsed: accepted here, the option would pass every tree.
+            if (dtdValidation)
+            {
+                throw new DAXonApiException("DTD validation needs the text of a document, not a tree");
+            }
+
+            return BuildFromXmlReader(() => tree, tree.BaseURI);
+        }
 
         // Source-free document build: parse the reader straight into a tree (Configuration.BuildDocumentTree
         // -> Sender.Send(XmlReader) -> XmlReaderToReceiver), without constructing a JAXP StreamSource/Source.

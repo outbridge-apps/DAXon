@@ -348,6 +348,44 @@ public static class B06_Regex
             SpecRef = "F&O 5.6.1, 5.6.1.1",
             XPathExpr = @"(matches('a' || codepoints-to-string(10) || 'b', '^a\nb$'), matches('a-b','^a\-b$'), matches('a\b','^a\\b$'), matches('A.B','^a\.b$','i'), matches('a.b','^a\.b$','x'))",
             Expected = "true|true|true|true|true"
+        },
+
+        // ---------- patterns with no fixed first character ----------
+        new TestCase
+        {
+            Id = "rex-035",
+            Area = "xpath: regex",
+            Title = "alternatives: at one position the first that matches wins",
+            SpecRef = "F&O 5.6.1 (leftmost match, first alternative)",
+            XPathExpr = @"let $s := codepoints-to-string((97,13,10,98,10,99,13,100)) return (string-join(tokenize($s,'\r\n|\n|\r'),'/'), string-join(tokenize($s,'\n|\r\n|\r'),'/'), string-join(tokenize($s,'\r?\n'),'/') = 'a/b/c' || codepoints-to-string(13) || 'd')",
+            Expected = "a/b/c/d|a/b/c/d|true"
+        },
+        new TestCase
+        {
+            Id = "rex-036",
+            Area = "xpath: regex",
+            Title = "an optional first part, and an empty alternative before a character",
+            SpecRef = "F&O 5.6.1, 5.6.4",
+            XPathExpr = @"(replace('c bc abc ac','a?b?c','[$0]'), replace('b ab cb','(?:a|)b','[$0]'), replace('xa a-a','(?:^|x)a','[$0]'))",
+            Expected = "[c] [bc] [abc] [ac]|[b] [ab] c[b]|[xa] a-a"
+        },
+        new TestCase
+        {
+            Id = "rex-037",
+            Area = "xpath: regex",
+            Title = "one character or a class that excludes it",
+            SpecRef = "F&O 5.6.1 (XSD 1.1 F.4 negative character group)",
+            XPathExpr = @"(matches('abc','a*(?:\n|[^\n])b'), matches('a-b','a*(?:-|[^a-z])b'), matches('ab','^(?:-|[^a-z])b'))",
+            Expected = "true|true|false"
+        },
+        new TestCase
+        {
+            Id = "rex-038",
+            Area = "xpath: regex",
+            Title = "one character or a group with a multi-character escape",
+            SpecRef = "F&O 5.6.1 (XSD 1.1 F.4.2 MultiCharEsc)",
+            XPathExpr = @"(matches('abc - d','x*(?:-|(?:a|\s))b'), replace('a - b','(?:-|(?:a|\s))+','.'))",
+            Expected = "true|.b"
         }
     };
 }

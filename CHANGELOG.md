@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.5.1 — 2026-12-22
+
+`XmlDocument` and `XDocument` as input, faster regular expressions, and one more hole in the time limit closed.
+
+**If your host runs stylesheets or queries it does not control, or takes patterns from their data, upgrade:** compiling a
+regular expression did not look at `TransformTimeout`, and a short pattern could take minutes. `AssemblyVersion` stays
+`1.5.0.0`, so a host built against 1.5.0 takes the new file as it is.
+
+**New**
+
+- `DocumentBuilder.Build(XmlNode)` and `Build(XContainer)` copy a tree the host already holds - `XmlDocument`,
+  `XmlElement`, `XDocument`, `XElement` - without writing it out and parsing it again. As with SaxonCS, an `XElement` gives
+  the element, everything else the document node. Namespaces declared on ancestors stay in scope, entity references are
+  replaced by their content, names nothing declares get their declarations. The tree's own base URI is used, else `BaseUri`.
+  Nothing is read from disk or network, so a DTD's external subset declares no IDs here; DTD validation is refused.
+  A .NET Framework project that calls `Build` with one argument now needs a reference to `System.Xml.Linq` to compile (the
+  project templates have it); compiled hosts are not affected.
+- XQuery tracing reports FLWOR clauses, as Saxon-HE 12.9 does: `TraceClause`, `TraceClausePull`, `TraceClausePush` and
+  `ClauseInfo` are ported. `TraceCodeInjector`, `XQueryTraceCodeInjector`, `XSLTTraceCodeInjector` and `TraceLevel` are
+  public. Contributed by Simon Sprott.
+
+**Fixed**
+
+- Compiling a regular expression keeps to the time limit, and nested groups no longer multiply its cost.
+- Some valid patterns that unite a character with a class (`a*(?:\n|[^\n])b`) compile; they ended in a .NET exception, in
+  Saxon-HE 12.9 too.
+- The Saxon extension `trace` in an XQuery FLWOR expression (`for $x in 1 to 3 trace $x return $x`) works: it writes the
+  value for each tuple to the destination of `fn:trace`. It ended in a `NullReferenceException`.
+- A document with more than 2047 distinct prefixes in its names fails with `SXLM0002`; it left the API as an
+  `InvalidOperationException`, past `xsl:try`.
+
+**Faster**
+
+- Regular expressions with no fixed first character - alternatives, an optional first part, a group - are searched for only
+  where a match can start: `tokenize($text, '\r\n|\n|\r')` over 10 MB takes 0.2 s instead of 4.9 s, and allocates 76 MB
+  instead of 2.8 GB.
+
 ## 1.5.0 — 2026-11-13
 
 1.5.0 brings the fixes of a further series of reviews of the port, against the specifications, against Saxon-HE 12.9

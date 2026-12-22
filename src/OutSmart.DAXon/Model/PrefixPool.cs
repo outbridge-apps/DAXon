@@ -61,7 +61,8 @@ namespace OutSmart.DAXon.Model
             int code = used++;
             if (used > LIMIT)
             {
-                throw new InvalidOperationException("Too many namespace prefixes - limit is " + LIMIT + " per document");
+                // The document's error, coded: as an InvalidOperationException it left the API raw, and passed xsl:try.
+                throw new Transformation.XPathException("Too many namespace prefixes - limit is " + LIMIT + " per document", Transformation.DAXonErrorCode.SXLM0002);
             }
 
             if (used >= prefixes.Length)

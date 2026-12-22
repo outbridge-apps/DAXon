@@ -50,6 +50,9 @@ namespace OutSmart.DAXon.Events
         private readonly PipelineConfiguration pipe;
         private readonly XmlReader reader;
 
+        // The reader when it reads a tree of the host's and not text: a tree may hold what no parser reports.
+        private readonly TreeXmlReader tree;
+
         // Exact-type check: the fused text lane replicates TinyBuilder's Characters/MakeTextNode
         // behavior, which a subclass could override — anything else keeps the generic route.
         private readonly Trees.Tiny.TinyBuilder directBuilder;
@@ -117,6 +120,7 @@ namespace OutSmart.DAXon.Events
         public XmlReaderToReceiver(XmlReader reader, IReceiver receiver)
         {
             this.reader = reader;
+            this.tree = reader as TreeXmlReader;
             this.receiver = receiver;
             this.pipe = receiver.GetPipelineConfiguration();
             Configuration config = pipe.GetConfiguration();
@@ -1135,6 +1139,7 @@ namespace OutSmart.DAXon.Events
             // all whitespace keeps this too, as Saxon's SAX handler does.
             XmlReaderSettings settings = reader.Settings;
             vetCharacters = settings == null || !settings.CheckCharacters;
+            bool topIsContent = tree != null && tree.IsFragment;
             bool dtdWhitespaceClassification = false;
             DtdEvents dtd = null;
             if (settings != null && settings.ValidationType == ValidationType.DTD)
@@ -1192,7 +1197,7 @@ namespace OutSmart.DAXon.Events
                     case XmlNodeType.SignificantWhitespace:
                         // Whitespace .NET knows to be significant (mixed content, or xml:space="preserve"):
                         // always retained. Prolog/epilog (depth 0) is still outside the data model.
-                        if (elementDepth == 0)
+                        if (elementDepth == 0 && !topIsContent)
                         {
                             break;
                         }
@@ -1201,7 +1206,7 @@ namespace OutSmart.DAXon.Events
                     case XmlNodeType.Whitespace:
                         // Prolog/epilog whitespace is not part of the XPath data model; a Java SAX parser
                         // never reports it. XmlReader does, at depth 0 -- suppress it.
-                        if (elementDepth == 0)
+                        if (elementDepth == 0 && !topIsContent)
                         {
                             break;
                         }
@@ -1239,7 +1244,12 @@ namespace OutSmart.DAXon.Events
                         // external DTD (SYSTEM), fetch it and harvest its ATTLIST declarations too — the FOTS
                         // id/idref and xsl:number id() tests declare ID attributes in an external .dtd
                         // (number-4501, id-035). Best-effort: a missing/complex DTD leaves ID typing as-is.
-                        ParseExternalDtd(reader.GetAttribute("SYSTEM"), reader.GetAttribute("PUBLIC"));
+                        // Nothing is fetched for a tree: whoever parsed it decided what to read.
+                        if (tree == null)
+                        {
+                            ParseExternalDtd(reader.GetAttribute("SYSTEM"), reader.GetAttribute("PUBLIC"));
+                        }
+
                         break;
 
                         // XmlDeclaration, expanded EntityReference: nothing to emit.
@@ -1253,8 +1263,7 @@ namespace OutSmart.DAXon.Events
         private void StartDocument()
         {
             charsUsed = 0;
-            NamespaceMap empty = NamespaceMap.EmptyMap();
-            namespaceStack.Push(empty);
+            namespaceStack.Push(tree != null ? tree.NamespacesInScope() : NamespaceMap.EmptyMap());
             receiver.SetPipelineConfiguration(pipe);
             string systemId = localLocator.GetSystemId();
             if (systemId != null)
@@ -1497,6 +1506,11 @@ namespace OutSmart.DAXon.Events
                 }
             }
 
+            if (tree != null)
+            {
+                nsMap = DeclareNames(uri, ref elemPrefix, attributes, nsMap);
+            }
+
             INodeName elementName = GetNodeName(uri, elemPrefix, localName);
             IAttributeMap attributeMap = attributes == null
                 ? (IAttributeMap)EmptyAttributeMap.GetInstance()
@@ -1525,6 +1539,170 @@ namespace OutSmart.DAXon.Events
             localLocator.levelInEntity++;
             namespaceStack.Push(nsMap);
             afterStartTag = true;
+        }
+
+        // The namespaces of a start tag of a tree, with those its names use and nothing declares: a tree made by a program
+        // has names, and its declarations only appear when it is written. The names keep their prefixes where they can.
+        private NamespaceMap DeclareNames(string uri, ref string elemPrefix, IList<AttributeInfo> attributes, NamespaceMap nsMap)
+        {
+            NamespaceUri elementUri = NamespaceUri.Of(uri);
+            elemPrefix = elementUri.IsEmpty() ? string.Empty : elementUri == NamespaceUri.XML ? "xml" : elemPrefix;
+            if (elementUri != NamespaceUri.XML && !Means(nsMap, elemPrefix, elementUri))
+            {
+                if (elemPrefix.Length == 0 && !elementUri.IsEmpty() && PrefixesOf(nsMap).TryGetValue(elementUri, out string known))
+                {
+                    elemPrefix = known;
+                }
+                else
+                {
+                    nsMap = nsMap.Bind(elemPrefix, elementUri);
+                }
+            }
+
+            TagDeclarations added = null;
+            for (int i = 0; attributes != null && i < attributes.Count; i++)
+            {
+                AttributeInfo attribute = attributes[i];
+                INodeName name = attribute.GetNodeName();
+                NamespaceUri attributeUri = name.GetNamespaceUri();
+                string prefix = name.GetPrefix();
+                if (attributeUri.IsEmpty() || attributeUri == NamespaceUri.XML)
+                {
+                    continue;
+                }
+
+                string declared = null;
+                if (added == null)
+                {
+                    if (prefix.Length == 0 ? PrefixesOf(nsMap).TryGetValue(attributeUri, out declared) : Means(nsMap, prefix, attributeUri))
+                    {
+                        declared ??= prefix;
+                    }
+                    else
+                    {
+                        added = new TagDeclarations(nsMap, namespaceStack.Peek(), PrefixesOf(nsMap), elemPrefix, attributes, i);
+                    }
+                }
+
+                declared ??= added.PrefixFor(prefix, attributeUri);
+                if (declared != prefix)
+                {
+                    attributes[i] = new AttributeInfo(GetNodeName(attributeUri.ToString(), declared, name.GetLocalPart()), attribute.GetType(),
+                        attribute.Value, attribute.GetLocation(), attribute.GetProperties());
+                }
+            }
+
+            return added == null ? nsMap : added.ToMap();
+        }
+
+        private static bool Means(NamespaceMap nsMap, string prefix, NamespaceUri uri)
+        {
+            return (nsMap.GetNamespaceUri(prefix) ?? NamespaceUri.NULL) == uri;
+        }
+
+        private NamespaceMap prefixesAreOf;
+        private Dictionary<NamespaceUri, string> prefixesOf;
+
+        // A prefix for each namespace the map binds one to; kept while the map is asked about, as most elements share theirs.
+        private Dictionary<NamespaceUri, string> PrefixesOf(NamespaceMap map)
+        {
+            if (prefixesAreOf != map)
+            {
+                prefixesAreOf = map;
+                prefixesOf = new Dictionary<NamespaceUri, string>();
+                foreach (NamespaceBinding binding in map)
+                {
+                    if (binding.GetPrefix().Length != 0 && !prefixesOf.ContainsKey(binding.GetNamespaceUri()))
+                    {
+                        prefixesOf.Add(binding.GetNamespaceUri(), binding.GetPrefix());
+                    }
+                }
+            }
+
+            return prefixesOf;
+        }
+
+        // The declarations a start tag needs for its attributes' names, and the prefixes it has given away. Looked up by hash
+        // and bound at once: a tag may have any number of attributes, each in a namespace of its own.
+        private sealed class TagDeclarations
+        {
+            private readonly NamespaceMap declared;
+            private readonly NamespaceMap outer;
+            private readonly NamespaceMap.Builder map;
+            private readonly Dictionary<string, NamespaceUri> added = new Dictionary<string, NamespaceUri>(StringComparer.Ordinal);
+            private readonly Dictionary<NamespaceUri, string> addedFor = new Dictionary<NamespaceUri, string>();
+            private readonly Dictionary<NamespaceUri, string> prefixes;
+            private readonly HashSet<string> used = new HashSet<string>(StringComparer.Ordinal);
+            private int next;
+
+            // declared: what the tag has in scope by now, and prefixes the prefixes of it; outer: what its parent has. The first `done` attributes keep their names.
+            public TagDeclarations(NamespaceMap declared, NamespaceMap outer, Dictionary<NamespaceUri, string> prefixes, string elemPrefix, IList<AttributeInfo> attributes, int done)
+            {
+                this.declared = declared;
+                this.outer = outer;
+                this.prefixes = prefixes;
+                map = new NamespaceMap.Builder(declared);
+                used.Add(elemPrefix);
+                for (int i = 0; i < done; i++)
+                {
+                    used.Add(attributes[i].GetNodeName().GetPrefix());
+                }
+            }
+
+            private NamespaceUri Meaning(string prefix)
+            {
+                return added.TryGetValue(prefix, out NamespaceUri uri) ? uri : declared.GetNamespaceUri(prefix);
+            }
+
+            // The prefix the attribute gets: its own when that means the namespace or can still be declared here - nothing in
+            // the tag uses or declares it - else one that means the namespace, else a new one.
+            public string PrefixFor(string prefix, NamespaceUri uri)
+            {
+                if (prefix.Length == 0 || Meaning(prefix) != uri)
+                {
+                    if (prefix.Length == 0 || used.Contains(prefix) || added.ContainsKey(prefix) || declared.GetNamespaceUri(prefix) != outer.GetNamespaceUri(prefix))
+                    {
+                        if (!addedFor.TryGetValue(uri, out prefix) && (!prefixes.TryGetValue(uri, out prefix) || Meaning(prefix) != uri))
+                        {
+                            do
+                            {
+                                prefix = "ns" + next++;
+                            }
+                            while (Meaning(prefix) != null);
+                        }
+                    }
+
+                    if (Meaning(prefix) != uri)
+                    {
+                        added[prefix] = uri;
+                        addedFor[uri] = prefix;
+                        map.Bind(prefix, uri);
+                    }
+                }
+
+                used.Add(prefix);
+                return prefix;
+            }
+
+            public NamespaceMap ToMap()
+            {
+                return map.ToMap();
+            }
+        }
+
+        // A name of a tree's: the .NET trees let names through that no document has, and that would be written as markup.
+        private static void CheckTreeName(string prefix, string uri, string localName)
+        {
+            bool reserved = prefix == "xmlns" || uri == NamespaceUri.XMLNS.ToString() || (prefix == "xml" && uri != NamespaceUri.XML.ToString());
+            if (reserved || !NameChecker.IsValidNCName(localName) || (prefix.Length != 0 && !NameChecker.IsValidNCName(prefix)))
+            {
+                throw NotXml("the name " + Err.Wrap(prefix.Length == 0 ? localName : prefix + ":" + localName));
+            }
+        }
+
+        private static XPathException NotXml(string what)
+        {
+            return new XPathException("The tree has what no XML document can have: " + what, DAXonErrorCode.SXXP0003);
         }
 
         private void EndElement()
@@ -1568,6 +1746,12 @@ namespace OutSmart.DAXon.Events
         // overflowed int). Not in the memory ledger: it is gone with the node, which the tree holds.
         private void Grow(long needed)
         {
+            // Text is no longer than its input, which has a limit; a tree says how much there is only as it is read.
+            if (tree != null && needed > OutSmart.DAXon.Internal.Streams.InputSizeLimit.MaxFor(pipe.GetConfiguration()))
+            {
+                throw new XPathException("A text node of the tree is longer than the memory limit (ProcessorOptions.MaxMemoryBytes)", DAXonErrorCode.SXLM0003);
+            }
+
             if (needed > MaxTextChars)
             {
                 throw new XPathException("A text node is longer than " + MaxTextChars + " characters", DAXonErrorCode.SXLM0003);
@@ -1660,6 +1844,15 @@ namespace OutSmart.DAXon.Events
                 Vet(new StringUnits(data));
             }
 
+            if (tree != null)
+            {
+                CheckTreeName(string.Empty, string.Empty, target);
+                if (target.Equals("xml", StringComparison.OrdinalIgnoreCase) || (data != null && data.Contains("?>")))
+                {
+                    throw NotXml("a processing instruction named xml, or with ?> in it");
+                }
+            }
+
             if (allowDisableOutputEscaping)
             {
                 if (target.Equals(PI_DISABLE_OUTPUT_ESCAPING))
@@ -1688,6 +1881,11 @@ namespace OutSmart.DAXon.Events
                 Vet(new StringUnits(text));
             }
 
+            if (tree != null && text != null && (text.Contains("--") || text.EndsWith("-", StringComparison.Ordinal)))
+            {
+                throw NotXml("a comment with -- in it, or with - at its end");
+            }
+
             receiver.Comment(StringView.Of(text), localLocator, ReceiverOption.NONE);
         }
 
@@ -1708,6 +1906,11 @@ namespace OutSmart.DAXon.Events
                 && ReferenceEquals(cache[h2].Prefix, prefix))
             {
                 return cache[h2].Name;
+            }
+
+            if (tree != null)
+            {
+                CheckTreeName(prefix, uri, localname);
             }
 
             // The INodeName is shared by all nodes with the same lexical QName; the namecode/fingerprint,

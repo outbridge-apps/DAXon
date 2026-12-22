@@ -671,6 +671,28 @@ namespace OutSmart.DAXon.Regex
                 }
 
 
+                // A match starts only at a character of the lead class: no attempt anywhere else.
+                IIntPredicateProxy lead = program.leadClass;
+                if (lead != null)
+                {
+                    int look = i + LookStride;
+                    for (; i < searchLength; i++)
+                    {
+                        if (i >= look)
+                        {
+                            look = Look(i);
+                        }
+
+                        if (lead.Test(CharAt(i)) && MatchAt(i, false))
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                }
+
+
                 // Unprefixed matching must try for a match at each character
                 for (; !(i - 1 >= search.Length32()); i++)
                 {

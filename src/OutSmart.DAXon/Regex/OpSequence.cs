@@ -25,6 +25,7 @@ namespace OutSmart.DAXon.Regex
         {
             get
             {
+                Core.Controller.CheckActiveTimeout();
                 long len = 0;
                 foreach (Operation o in operations)
                 {
@@ -45,6 +46,7 @@ namespace OutSmart.DAXon.Regex
         {
             get
             {
+                Core.Controller.CheckActiveTimeout();   // asked of every level, and each answer walks the subtree
                 long len = 0;
                 foreach (Operation o in operations)
                 {
@@ -83,65 +85,33 @@ namespace OutSmart.DAXon.Regex
         public override int MatchesEmptyString()
         {
 
-            // The operation matches empty anywhere if every suboperation matches empty anywhere
-            bool matchesEmptyAnywhere = true;
+            // It matches empty anywhere, at the start or at the end if every part does. Each part is asked once: a second
+            // question doubled the work at every level of nesting. Asked again of each level above, hence the clock.
+            Core.Controller.CheckActiveTimeout();
+            bool anywhere = true;
+            int all = MATCHES_ZLS_ANYWHERE;
             foreach (Operation o in operations)
             {
                 int m = o.MatchesEmptyString();
-                if (m == MATCHES_ZLS_NEVER)
+                if (anywhere && m == MATCHES_ZLS_NEVER)
                 {
                     return MATCHES_ZLS_NEVER;
                 }
 
-                if (m != MATCHES_ZLS_ANYWHERE)
+                anywhere &= m == MATCHES_ZLS_ANYWHERE;
+                all &= m;
+                if (all == 0)
                 {
-                    matchesEmptyAnywhere = false;
-                    break;
+                    return 0;
                 }
             }
 
-            if (matchesEmptyAnywhere)
+            if (anywhere)
             {
                 return MATCHES_ZLS_ANYWHERE;
             }
 
-
-            // The operation matches BOL if every suboperation matches BOL (which includes
-            // the case of matching empty anywhere)
-            bool matchesBOL = true;
-            foreach (Operation o in operations)
-            {
-                if ((o.MatchesEmptyString() & MATCHES_ZLS_AT_START) == 0)
-                {
-                    matchesBOL = false;
-                    break;
-                }
-            }
-
-            if (matchesBOL)
-            {
-                return MATCHES_ZLS_AT_START;
-            }
-
-
-            // The operation matches EOL if every suboperation matches EOL (which includes
-            // the case of matching empty anywhere)
-            bool matchesEOL = true;
-            foreach (Operation o in operations)
-            {
-                if ((o.MatchesEmptyString() & MATCHES_ZLS_AT_END) == 0)
-                {
-                    matchesEOL = false;
-                    break;
-                }
-            }
-
-            if (matchesEOL)
-            {
-                return MATCHES_ZLS_AT_END;
-            }
-
-            return 0;
+            return (all & MATCHES_ZLS_AT_START) != 0 ? MATCHES_ZLS_AT_START : all & MATCHES_ZLS_AT_END;
         }
 
         // Memoized: IterateMatches asks per position, but the tree is immutable once matching
@@ -171,6 +141,7 @@ namespace OutSmart.DAXon.Regex
         public override ICharacterClass GetInitialCharacterClass(bool caseBlind)
         {
             // combined n-ary: pairwise MakeUnion nested a class per operation (round BD-F4)
+            Core.Controller.CheckActiveTimeout();
             IList<ICharacterClass> parts = new List<ICharacterClass>();
             foreach (Operation o in operations)
             {

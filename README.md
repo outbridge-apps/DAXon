@@ -14,9 +14,17 @@ for hosts that are stuck on the old Framework where current XSLT 3.0 engines are
 **Base version**: the port derives from the Saxon-HE **12.9** Java source release, published by
 Saxonica at <https://github.com/Saxonica/Saxon-HE> (see also <https://www.saxonica.com/>).
 
-**Current version: 1.5.0** — see [`CHANGELOG.md`](CHANGELOG.md), and its *Upgrading from 1.4* section before
+**Current version: 1.5.1** — see [`CHANGELOG.md`](CHANGELOG.md), and its *Upgrading from 1.4* section before
 replacing 1.4.x in a host. How to embed the engine - lifecycle, limits, resources, threads, failures - is in
 [`docs/HOSTING.md`](docs/HOSTING.md).
+
+## What's new in 1.5.1
+
+- `DocumentBuilder.Build` takes an `XmlDocument`, `XmlElement`, `XDocument` or `XElement` you already hold.
+- Compiling a regular expression keeps to the time limit. Upgrade if your host runs stylesheets, queries or patterns it
+  does not control.
+- Regular expressions that start with alternatives or an optional part run up to 20x faster on long text.
+- XQuery tracing reports FLWOR clauses, and the `trace` clause works.
 
 ## What's new in 1.5
 
@@ -145,7 +153,7 @@ that (128 KB by default, and at least).
 
 The conformance runner lives in [`tests/QT3Test`](tests/QT3Test); it downloads the W3C
 corpora at pinned revisions, so the result above can be reproduced locally. Beside it, a suite of
-499 cases taken from the specifications and a concurrency test for a shared `Processor`; how to
+503 cases taken from the specifications and a concurrency test for a shared `Processor`; how to
 build and run each: [`tests/README.md`](tests/README.md).
 
 ## Performance

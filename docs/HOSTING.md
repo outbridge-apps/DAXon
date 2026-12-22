@@ -424,7 +424,8 @@ Together with the input-size limit, this bounds the two ways a single input can 
 host: memory (oversized document) and time (runaway loop).
 
 **Coverage** (verified with a 2 s limit against adversarial-but-legal workloads): the evaluation loops above, plus the regex engine (every `matches`/`replace`/
-`tokenize`/`analyze-string` candidate attempt and every backtracking step), plus the XML
+`tokenize`/`analyze-string` candidate attempt and every backtracking step, and since 1.5.1
+the compilation of the pattern), plus the XML
 parse loop itself (a `doc()` of a large document mid-run, and the source parse of a
 transformation - the deadline is armed *before* the source parse, so parse time counts
 against the budget). All abort within a whisker of the limit. Since 1.4 so do the functions
@@ -800,6 +801,13 @@ or of its namespace to anything but each other. A name in the `xml` namespace is
 that prefix, and an attribute in a namespace that comes with no prefix is given one. A refused
 call is a `DAXonApiException`; nothing more can be written after it, and `Close()` then releases
 the destination without finishing the document.
+
+**A tree the host holds: `XmlDocument` and `XDocument`.** Since 1.5.1 `DocumentBuilder.Build(XmlNode)` and
+`Build(XContainer)` copy it, without writing it out and parsing it again. A document, a fragment and an `XmlElement` give
+the document node, an `XElement` the element. The builder's whitespace policy, the time limit and the memory limit apply
+as to a parse. It is a copy: later changes to the source are not seen, and a result node does not lead back to the node it
+came from. Nothing is read from disk or network, the external DTD subset included, and `SetDTDValidation(true)` is
+refused. What no XML document can hold - a name with a space, `--` in a comment, U+0000 - is `SXXP0003`.
 
 **A document the host writes: the `XmlWriter` faces.** `Serializer.GetXmlWriter()` and
 `DocumentBuilder.NewBuildingStreamWriter()` are `System.Xml.XmlWriter`s, and since 1.4 a name means
@@ -1266,7 +1274,7 @@ module counts against the importing query.
 ## Verification
 
 What you can run yourself is in [`tests/`](../tests/README.md): the W3C QT3 and XSLT 3.0 conformance
-corpora (38 693 cases pass; the 17 known failures are XML 1.1 input documents), 499 cases whose expected
+corpora (38 693 cases pass; the 17 known failures are XML 1.1 input documents), 503 cases whose expected
 results come from the specifications, and a concurrency test that runs near-identical stylesheets on one
 shared `Processor` from many threads and compares every output byte for byte with a fresh Processor's.
 

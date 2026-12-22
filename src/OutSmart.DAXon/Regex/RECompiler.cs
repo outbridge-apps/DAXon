@@ -796,7 +796,7 @@ namespace OutSmart.DAXon.Regex
                 return survivors == 0 ? EmptyCharacterClass.GetInstance() : single;
             }
 
-            IntSet extent = null;
+            List<IntSet> extents = new List<IntSet>();
             List<ICharacterClass> opaque = null;
             foreach (ICharacterClass cc in members)
             {
@@ -808,7 +808,7 @@ namespace OutSmart.DAXon.Regex
                 IntSet s = cc.GetIntSet();
                 if (s != null)
                 {
-                    extent = extent == null ? s : extent.Union(s);
+                    extents.Add(s);
                 }
                 else
                 {
@@ -821,6 +821,17 @@ namespace OutSmart.DAXon.Regex
                 }
             }
 
+            // In pairs, then pairs of those: one by one, each union copied all the characters gathered so far.
+            for (int step = 1; step < extents.Count; step *= 2)
+            {
+                for (int i = 0; i + step < extents.Count; i += 2 * step)
+                {
+                    Core.Controller.CheckActiveTimeout();
+                    extents[i] = extents[i].Union(extents[i + step]);
+                }
+            }
+
+            IntSet extent = extents.Count == 0 ? null : extents[0];
             if (opaque == null)
             {
                 return extent == null ? (ICharacterClass)EmptyCharacterClass.GetInstance() : new IntSetCharacterClass(extent);

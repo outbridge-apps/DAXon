@@ -47,6 +47,7 @@ namespace OutSmart.DAXon.Regex
 
         public override int MatchesEmptyString()
         {
+            Core.Controller.CheckActiveTimeout();
             if (min == 0)
             {
                 return MATCHES_ZLS_ANYWHERE;

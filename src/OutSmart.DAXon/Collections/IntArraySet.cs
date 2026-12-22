@@ -144,7 +144,7 @@ namespace OutSmart.DAXon.Collections
             {
 
                 // copy the items after the insertion point
-                Array.Copy(contents, pos, newArray, pos + 1, newArray.Length - pos);
+                Array.Copy(contents, pos, newArray, pos + 1, contents.Length - pos);
             }
 
             contents = newArray;

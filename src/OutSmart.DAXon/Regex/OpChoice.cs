@@ -18,6 +18,8 @@ namespace OutSmart.DAXon.Regex
     {
         readonly IList<Operation> branches;
 
+        internal IList<Operation> Branches => branches;
+
         public override int MatchLength
         {
             get
@@ -82,6 +84,7 @@ namespace OutSmart.DAXon.Regex
 
         public override int MatchesEmptyString()
         {
+            Core.Controller.CheckActiveTimeout();
             int m = 0;
             foreach (Operation branch in branches)
             {
