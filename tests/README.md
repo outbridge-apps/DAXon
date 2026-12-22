@@ -9,6 +9,7 @@ this tree.
 | [`QT3Test`](QT3Test) | the W3C QT3 (XPath/XQuery 3.1) and XSLT 3.0 conformance corpora, against a fixed baseline of known failures | minutes |
 | [`OutSmart.DAXon.SpecTests`](OutSmart.DAXon.SpecTests) | 499 cases whose expected results come from the XPath 3.1, XSLT 3.0 and F&O 3.1 specifications, not from the engine's own output | ~10 s |
 | [`OutSmart.DAXon.TwinsTest`](OutSmart.DAXon.TwinsTest) | one shared `Processor` under concurrency: near-identical stylesheets run interleaved and from 16-32 threads, every output compared byte for byte with a fresh `Processor`'s | seconds |
+| [`OutSmart.DAXon.TraceTest`](OutSmart.DAXon.TraceTest) | XQuery tracing through the public API: every FLWOR clause (for, let, where...) raises Enter/Leave with a `ClauseInfo`, in push and pull evaluation and inside functions, exactly once per tuple, without changing the result | seconds |
 | [`Smoke`](Smoke) | one transformation against a built DLL, as CI runs it | seconds |
 
 Building the `net472` targets needs Windows with the .NET Framework 4.7.2 targeting pack (Visual Studio or the
@@ -49,3 +50,15 @@ tests/OutSmart.DAXon.TwinsTest/bin/Release/net472/OutSmart.DAXon.TwinsTest.exe
 Prints `TWINS-OK` and exits 0, or prints each differing output as `TWINS-FAIL`, `TWINS-MT-FAIL` or
 `TWINS-BURST-FAIL` (single thread, staggered threads, bursts) with the expected and actual text, and exits 1.
 `TWINS_DUMP=<dir>` writes the stylesheets, the input and the reference outputs there.
+
+## TraceTest
+
+```
+dotnet build tests/OutSmart.DAXon.TraceTest -c Release
+tests/OutSmart.DAXon.TraceTest/bin/Release/net472/OutSmart.DAXon.TraceTest.exe
+```
+
+Compiles an XQuery with `SetCompileWithTracing(true)`, runs it push (serializer) and pull (`Evaluate`) with a
+recording `ITraceListener`, and checks the `ClauseInfo` events for each FLWOR clause: clause kind, line,
+range variable, one event per tuple (not two), balanced Enter/Leave, and an unchanged result. Prints `TRACE-OK`
+and exits 0, or prints each `TRACE-FAIL` and exits 1.

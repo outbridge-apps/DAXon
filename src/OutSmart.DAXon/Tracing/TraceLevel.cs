@@ -6,7 +6,7 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 namespace OutSmart.DAXon.Tracing
 {
-    internal sealed class TraceLevel
+    public sealed class TraceLevel
     {
         /// <summary>
         /// No tracing *

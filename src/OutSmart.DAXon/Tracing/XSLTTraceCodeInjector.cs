@@ -13,7 +13,7 @@ using OutSmart.DAXon.Trees;
 using OutSmart.DAXon.Expressions.Instructions;
 namespace OutSmart.DAXon.Tracing
 {
-    internal sealed class XSLTTraceCodeInjector : TraceCodeInjector
+    public class XSLTTraceCodeInjector : TraceCodeInjector
     {
         protected override bool IsApplicable(Expression exp)
         {

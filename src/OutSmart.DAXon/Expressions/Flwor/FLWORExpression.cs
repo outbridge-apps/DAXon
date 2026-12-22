@@ -236,9 +236,16 @@ namespace OutSmart.DAXon.Expressions.Flwor
         {
             if (injector != null)
             {
-                // Upstream guards against double-injection by looking for existing TraceClauses;
-                // this port's injector traces clause OPERANDS in place and returns no extra
-                // clause (the TraceClause wrapper is not ported), so there is nothing to detect.
+                foreach (Clause clause in clauses)
+                {
+                    // if there are already trace clauses present, do nothing
+                    // (ExpressionTool.InjectCode calls this, then TraceCodeInjector.Inject calls it again)
+                    if (clause is TraceClause)
+                    {
+                        return;
+                    }
+                }
+
                 IList<Clause> expandedList = new List<Clause>(clauses.Count * 2);
                 expandedList.Add(clauses[0]);
                 for (int i = 1; i < clauses.Count; i++)

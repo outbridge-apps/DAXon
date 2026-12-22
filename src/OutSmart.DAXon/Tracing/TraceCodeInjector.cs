@@ -11,9 +11,19 @@ using OutSmart.DAXon.Expressions.Parsing;
 using OutSmart.DAXon.Transformation;
 namespace OutSmart.DAXon.Tracing
 {
-    internal class TraceCodeInjector : ICodeInjector
+    /// <summary>
+    /// A code injector that wraps every expression (other than a literal) in a TraceExpression, which causes
+    /// a TraceListener to be notified when the expression is evaluated, and adds a <see cref="TraceClause"/>
+    /// after every clause of a FLWOR expression.
+    /// </summary>
+    public class TraceCodeInjector : ICodeInjector
     {
         protected int traceLevel = TraceLevel.NORMAL;
+
+        public virtual void SetTraceLevel(int traceLevel)
+        {
+            this.traceLevel = traceLevel;
+        }
 
         public virtual Expression Inject(Expression exp)
         {
@@ -59,10 +69,7 @@ namespace OutSmart.DAXon.Tracing
                 throw new UncheckedXPathException(e);
             }
 
-            // Clause operands are traced in place; the upstream TraceClause wrapper (a clause-
-            // boundary trace event) is not ported - returning the old stub here crashed with
-            // NotImplementedException the moment tracing met a FLWOR expression.
-            return null;
+            return new TraceClause(expression, clause);
         }
     }
 }

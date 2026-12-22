@@ -11,7 +11,7 @@ namespace OutSmart.DAXon.Tracing
     /// <summary>
     /// A code injector designed to support the -T tracing option in XQuery
     /// </summary>
-    internal sealed class XQueryTraceCodeInjector : TraceCodeInjector
+    public class XQueryTraceCodeInjector : TraceCodeInjector
     {
         public XQueryTraceCodeInjector()
         {
